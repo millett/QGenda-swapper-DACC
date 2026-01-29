@@ -1,0 +1,11 @@
+{
+  "debts": [
+    {
+      "person": "Smith, John",
+      "direction": "owes_me",
+      "shift": "CA Senior Night Call",
+      "date": "2026-02-15",
+      "notes": "Covered for his birthday"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "friends": [
+    "Smith, John",
+    "Doe, Jane"
+  ],
+  "notes": {
+    "Smith, John": "Great for weekend swaps",
+    "Doe, Jane": "Prefers day shifts"
+  },
+  "prefers_nights": [
+    "Smith, John"
+  ]
+}
