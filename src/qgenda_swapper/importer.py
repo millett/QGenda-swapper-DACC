@@ -19,23 +19,31 @@ from .models import (
     normalize_shift_type_name,
 )
 
+# Shared date formats used by parse_date and parse_calendar_date
+DATE_FORMATS = [
+    "%Y-%m-%d",
+    "%m/%d/%Y",
+    "%m/%d/%y",
+    "%d/%m/%Y",
+    "%B %d, %Y",
+    "%b %d, %Y",
+    "%Y%m%d",
+]
+
+# Pre-compiled regex patterns for performance
+_MONTH_NAMES = "January|February|March|April|May|June|July|August|September|October|November|December"
+_DATE_PATTERN = re.compile(rf'((?:{_MONTH_NAMES})\s+\d{{1,2}},\s+\d{{4}})')
+_ASSIGNMENT_PATTERN = re.compile(
+    r'((?:Senior|GOR \d|Cart|CA [A-Z]|CRNA|WE CRNA|APS|Sim AM|Clin AM|Fellow)[^\d()]*?)'
+    r'\s{2,}([A-Za-z][A-Za-z\.\-\']+)(?:\s*\((\d+)\))?'
+)
+
 
 def parse_date(date_str: str) -> date:
     """Parse a date string in various formats."""
     date_str = date_str.strip()
 
-    # Try common formats
-    formats = [
-        "%Y-%m-%d",
-        "%m/%d/%Y",
-        "%m/%d/%y",
-        "%d/%m/%Y",
-        "%B %d, %Y",
-        "%b %d, %Y",
-        "%Y%m%d",
-    ]
-
-    for fmt in formats:
+    for fmt in DATE_FORMATS:
         try:
             return datetime.strptime(date_str, fmt).date()
         except ValueError:
@@ -279,20 +287,12 @@ def create_sample_residents_csv(output_path: Path):
 
 
 def parse_calendar_date(date_str: str) -> Optional[date]:
-    """Parse dates like 'March 2, 2026' or 'February 28, 2026'."""
+    """Parse dates like 'March 2, 2026' or 'February 28, 2026'. Returns None if invalid."""
     date_str = date_str.strip()
     if not date_str:
         return None
 
-    # Try various date formats
-    formats = [
-        "%B %d, %Y",    # March 2, 2026
-        "%b %d, %Y",    # Mar 2, 2026
-        "%m/%d/%Y",     # 3/2/2026
-        "%Y-%m-%d",     # 2026-03-02
-    ]
-
-    for fmt in formats:
+    for fmt in DATE_FORMATS:
         try:
             return datetime.strptime(date_str, fmt).date()
         except ValueError:
@@ -539,9 +539,8 @@ def _import_qgenda_single_line(text: str, default_pgy_level: PGYLevel = PGYLevel
     shifts = []
     residents_cache: dict[str, Resident] = {}
 
-    # Find all dates and their positions
-    date_pattern = r'((?:January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},\s+\d{4})'
-    date_matches = list(re.finditer(date_pattern, text))
+    # Find all dates and their positions using pre-compiled pattern
+    date_matches = list(_DATE_PATTERN.finditer(text))
 
     if not date_matches:
         return []
@@ -580,23 +579,10 @@ def _import_qgenda_single_line(text: str, default_pgy_level: PGYLevel = PGYLevel
         else:
             i += 1
 
-    # Parse assignments for each week
-    # Common task prefixes to identify assignments
-    task_prefixes = (
-        'Senior', 'GOR', 'Cart', 'CA ', 'CRNA', 'WE CRNA', 'APS', 'Sim', 'Clin', 'Fellow'
-    )
-
+    # Parse assignments for each week using pre-compiled pattern
     for week in weeks:
         week_text = text[week['start']:week['end']]
-
-        # Find all assignments in this week's text
-        # Pattern: Task Name  Resident (PGY) or Task Name  Resident
-        # Task names start with known prefixes
-
-        # More robust assignment pattern
-        assignment_pattern = r'((?:Senior|GOR \d|Cart|CA [A-Z]|CRNA|WE CRNA|APS|Sim AM|Clin AM|Fellow)[^\d()]*?)\s{2,}([A-Za-z][A-Za-z\.\-\']+)(?:\s*\((\d+)\))?'
-
-        matches = list(re.finditer(assignment_pattern, week_text))
+        matches = list(_ASSIGNMENT_PATTERN.finditer(week_text))
 
         for match in matches:
             task_name = match.group(1).strip()

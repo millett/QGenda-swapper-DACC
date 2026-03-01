@@ -1,5 +1,8 @@
 """Command-line interface for QGenda Swapper."""
 
+import sys
+import traceback
+from collections import Counter
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Optional
@@ -15,6 +18,7 @@ from .importer import (
     create_sample_csv,
     create_sample_residents_csv,
     import_calendar_auto,
+    import_calendar_text,
     import_csv,
     import_excel_calendar,
     import_qgenda_export,
@@ -154,9 +158,7 @@ def import_calendar(ctx, file: Optional[str], clear: bool, paste: bool):
         if paste or not file:
             # Read from stdin
             console.print("[dim]Paste schedule data and press Ctrl+D when done:[/dim]")
-            import sys
             text = sys.stdin.read()
-            from .importer import import_calendar_text
             shifts = import_calendar_text(text)
         else:
             file_path = Path(file)
@@ -171,26 +173,29 @@ def import_calendar(ctx, file: Optional[str], clear: bool, paste: bool):
 
         db.add_shifts_bulk(shifts)
 
-        # Count unique residents and dates
-        residents = {s.resident.name for s in shifts}
-        dates = {s.date for s in shifts}
-        shift_types = {s.shift_type.name for s in shifts}
+        # Count unique residents, dates, and shift types in single pass
+        residents: set[str] = set()
+        dates: set[date] = set()
+        shift_type_counts: Counter[str] = Counter()
+
+        for s in shifts:
+            residents.add(s.resident.name)
+            dates.add(s.date)
+            shift_type_counts[s.shift_type.name] += 1
 
         console.print(f"[green]Imported {len(shifts)} shifts[/green]")
         console.print(f"  Residents: {len(residents)}")
         console.print(f"  Date range: {min(dates)} to {max(dates)}")
-        console.print(f"  Shift types: {len(shift_types)}")
+        console.print(f"  Shift types: {len(shift_type_counts)}")
 
-        # Show some shift type stats
-        if len(shift_types) <= 15:
-            console.print(f"\n[dim]Shift types found:[/dim]")
-            for st in sorted(shift_types):
-                count = sum(1 for s in shifts if s.shift_type.name == st)
-                console.print(f"  {st}: {count}")
+        # Show some shift type stats (already counted - O(1) lookups)
+        if len(shift_type_counts) <= 15:
+            console.print("\n[dim]Shift types found:[/dim]")
+            for st in sorted(shift_type_counts.keys()):
+                console.print(f"  {st}: {shift_type_counts[st]}")
 
     except Exception as e:
         console.print(f"[red]Error importing: {e}[/red]")
-        import traceback
         console.print(f"[dim]{traceback.format_exc()}[/dim]")
         raise click.Abort()
 
