@@ -231,3 +231,102 @@ def get_shift_type(name: str) -> Optional[ShiftType]:
             return shift_type
 
     return None
+
+
+# Registry for dynamically created shift types
+_dynamic_shift_types: dict[str, ShiftType] = {}
+
+
+def get_or_create_shift_type(name: str) -> ShiftType:
+    """
+    Get an existing shift type or create one with sensible defaults.
+
+    Infers properties from the shift name:
+    - "Night" -> is_night=True
+    - "Call" -> is_call=True
+    - "Senior" -> min_pgy_level=PGY3
+    - "CLI" -> requires OB rotation
+    - etc.
+    """
+    # First try to find existing
+    existing = get_shift_type(name)
+    if existing:
+        return existing
+
+    # Check dynamic registry
+    code = normalize_shift_type_name(name)
+    if code in _dynamic_shift_types:
+        return _dynamic_shift_types[code]
+
+    # Infer properties from name
+    name_lower = name.lower()
+
+    # Determine PGY level
+    min_pgy = PGYLevel.PGY1
+    if "senior" in name_lower:
+        min_pgy = PGYLevel.PGY3
+    elif "fellow" in name_lower:
+        min_pgy = PGYLevel.FELLOW
+    elif any(term in name_lower for term in ["icu", "cli", "cv ", "comer", "northshore", "jeopardy", "nora", "gor"]):
+        min_pgy = PGYLevel.PGY2
+
+    # Determine if night shift
+    is_night = "night" in name_lower
+
+    # Determine if call shift
+    is_call = "call" in name_lower
+
+    # Determine required rotations
+    required_rotations: set[str] = set()
+    if "cli" in name_lower:
+        required_rotations.add("OB")
+
+    # Determine category
+    category = ""
+    if "icu" in name_lower:
+        category = "ICU"
+    elif "cli" in name_lower:
+        category = "CLI"
+    elif "gor" in name_lower:
+        category = "GOR"
+    elif "cv" in name_lower or "cardiac" in name_lower:
+        category = "CV"
+    elif "comer" in name_lower:
+        category = "COMER"
+    elif "northshore" in name_lower:
+        category = "NORTHSHORE"
+    elif "cart" in name_lower:
+        category = "CART"
+    elif "senior" in name_lower:
+        category = "SENIOR"
+    elif "jeopardy" in name_lower:
+        category = "JEOPARDY"
+    elif "aps" in name_lower:
+        category = "APS"
+    elif "crna" in name_lower:
+        category = "CRNA"
+    elif "sim" in name_lower or "clin" in name_lower:
+        category = "SIM"
+    elif "fellow" in name_lower:
+        category = "FELLOW"
+
+    # Create the shift type
+    shift_type = ShiftType(
+        name=name,
+        code=code,
+        min_pgy_level=min_pgy,
+        required_rotations=required_rotations,
+        is_call=is_call,
+        is_night=is_night,
+        category=category
+    )
+
+    # Cache it
+    _dynamic_shift_types[code] = shift_type
+
+    return shift_type
+
+
+def get_all_dynamic_shift_types() -> list[ShiftType]:
+    """Return all dynamically created shift types."""
+    return list(_dynamic_shift_types.values())

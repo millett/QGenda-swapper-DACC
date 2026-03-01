@@ -14,7 +14,9 @@ from .database import ScheduleDatabase
 from .importer import (
     create_sample_csv,
     create_sample_residents_csv,
+    import_calendar_auto,
     import_csv,
+    import_excel_calendar,
     import_qgenda_export,
     import_residents_csv,
 )
@@ -121,6 +123,75 @@ def import_residents(ctx, file: str):
 
     except Exception as e:
         console.print(f"[red]Error importing file: {e}[/red]")
+        raise click.Abort()
+
+
+@main.command("import-calendar")
+@click.argument("file", type=click.Path(exists=True), required=False)
+@click.option("--clear", is_flag=True, help="Clear existing shifts before import")
+@click.option("--paste", is_flag=True, help="Read from clipboard/stdin instead of file")
+@click.pass_context
+def import_calendar(ctx, file: Optional[str], clear: bool, paste: bool):
+    """Import schedule from QGenda's weekly calendar grid export.
+
+    Supports Excel files (.xlsx) or tab-separated text.
+    The format should be a weekly grid with days as columns
+    and assignments like "CA ICU Call  Millett (2)".
+
+    Examples:
+
+        qgenda import-calendar schedule.xlsx
+
+        qgenda import-calendar --paste < schedule.txt
+    """
+    db = get_db(ctx.obj.get("db_path"))
+
+    if clear:
+        db.clear_shifts()
+        console.print("[yellow]Cleared existing shifts[/yellow]")
+
+    try:
+        if paste or not file:
+            # Read from stdin
+            console.print("[dim]Paste schedule data and press Ctrl+D when done:[/dim]")
+            import sys
+            text = sys.stdin.read()
+            from .importer import import_calendar_text
+            shifts = import_calendar_text(text)
+        else:
+            file_path = Path(file)
+            if file_path.suffix.lower() in ['.xlsx', '.xls']:
+                shifts = import_excel_calendar(file_path)
+            else:
+                shifts = import_calendar_auto(file_path)
+
+        if not shifts:
+            console.print("[yellow]No shifts found in the input[/yellow]")
+            return
+
+        db.add_shifts_bulk(shifts)
+
+        # Count unique residents and dates
+        residents = {s.resident.name for s in shifts}
+        dates = {s.date for s in shifts}
+        shift_types = {s.shift_type.name for s in shifts}
+
+        console.print(f"[green]Imported {len(shifts)} shifts[/green]")
+        console.print(f"  Residents: {len(residents)}")
+        console.print(f"  Date range: {min(dates)} to {max(dates)}")
+        console.print(f"  Shift types: {len(shift_types)}")
+
+        # Show some shift type stats
+        if len(shift_types) <= 15:
+            console.print(f"\n[dim]Shift types found:[/dim]")
+            for st in sorted(shift_types):
+                count = sum(1 for s in shifts if s.shift_type.name == st)
+                console.print(f"  {st}: {count}")
+
+    except Exception as e:
+        console.print(f"[red]Error importing: {e}[/red]")
+        import traceback
+        console.print(f"[dim]{traceback.format_exc()}[/dim]")
         raise click.Abort()
 
 
